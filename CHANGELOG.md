@@ -1,3 +1,9 @@
+# v2.3.0 (03 December 2026)
+
+## Feature
+
+* feat(filters): add is_toplevel filter for scopes ([`fc206ba`](https://github.com/projectcaluma/emeis/commit/fc206badfcf241656937f3e20039f28c85a74eed))
+
 # v2.2.4 (31 December 2025)
 ### Fix
 
