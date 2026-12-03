@@ -3,7 +3,7 @@ from django.contrib.postgres.fields.hstore import KeyTransform
 from django.core.exceptions import FieldDoesNotExist
 from django.db.models import TextField
 from django.db.models.functions import Cast, Lower
-from django_filters import FilterSet
+from django_filters import BooleanFilter, FilterSet
 from django_filters.filters import CharFilter
 from localized_fields.fields import LocalizedField
 from rest_framework import filters
@@ -129,6 +129,8 @@ class EmeisOrderingFilter(filters.OrderingFilter):
 
 
 class ScopeFilterset(FilterSet):
+    is_toplevel = BooleanFilter("parent", "isnull")
+
     class Meta:
         model = Scope
         fields = {

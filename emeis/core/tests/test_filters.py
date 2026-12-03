@@ -3,7 +3,7 @@ from django.urls import reverse
 from django.utils import translation
 from rest_framework import status
 
-from emeis.core.models import User
+from emeis.core.models import Scope, User
 
 
 @pytest.mark.parametrize(
@@ -235,3 +235,28 @@ def test_search_metainfo(
     resp = admin_client.get(reverse("user-list"), {"filter[search]": search_term})
 
     assert len(resp.json()["data"]) == expect_result
+
+
+def test_is_toplevel_filter(admin_client, scope_factory):
+    # create 3 toplevel scopes
+    scope, *_rest = scope_factory.create_batch(3)
+
+    # create 3 non-toplevel scopes
+    scope_factory.create_batch(3, parent=scope)
+
+    assert Scope.objects.count() == 6
+
+    url = reverse("scope-list")
+
+    resp = admin_client.get(url, {"filter[is_toplevel]": True})
+    assert resp.status_code == status.HTTP_200_OK
+    data = resp.json()["data"]
+    assert len(data) == 3
+
+    resp = admin_client.get(url, {"filter[is_toplevel]": False})
+    assert resp.status_code == status.HTTP_200_OK
+    assert len(resp.data) == 3
+
+    resp = admin_client.get(url)
+    assert resp.status_code == status.HTTP_200_OK
+    assert len(resp.data) == 6
