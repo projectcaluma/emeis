@@ -162,3 +162,64 @@ def test_authentication_no_client(
     request = rf.get("/openid", HTTP_AUTHORIZATION="Bearer Token")
     with pytest.raises(AuthenticationFailed):
         OIDCAuthentication().authenticate(request)
+
+
+@pytest.mark.parametrize("case_insensitive", [False, True])
+@pytest.mark.parametrize("create_user", [False, True])
+@pytest.mark.parametrize(
+    "stored_username,claim_username",
+    [
+        ("alice", "Alice"),
+        ("Alice", "alice"),
+    ],
+)
+def test_authentication_case_insensitive_username(
+    transactional_db,
+    user_factory,
+    rf,
+    requests_mock,
+    settings,
+    case_insensitive,
+    create_user,
+    stored_username,
+    claim_username,
+):
+    settings.EMEIS_CASE_INSENSITIVE_USERNAME = case_insensitive
+    settings.OIDC_CREATE_USER = create_user
+    existing_user = user_factory(username=stored_username)
+
+    userinfo = {"sub": claim_username, "email": "alice@example.com"}
+    requests_mock.get(settings.OIDC_OP_USER_ENDPOINT, text=json.dumps(userinfo))
+
+    request = rf.get("/openid", HTTP_AUTHORIZATION="Bearer Token")
+
+    if case_insensitive:
+        oidc_user, _ = OIDCAuthentication().authenticate(request)
+        assert oidc_user.user == existing_user
+        assert oidc_user.user.username == stored_username
+    else:
+        with pytest.raises(AuthenticationFailed):
+            OIDCAuthentication().authenticate(request)
+
+    assert get_user_model().objects.count() == 1
+
+
+def test_authentication_case_insensitive_missing_setting(
+    db,
+    user_factory,
+    rf,
+    requests_mock,
+    settings,
+):
+    delattr(settings, "EMEIS_CASE_INSENSITIVE_USERNAME")
+    existing_user = user_factory(username="alice")
+
+    requests_mock.get(settings.OIDC_OP_USER_ENDPOINT, text=json.dumps({"sub": "Alice"}))
+    request = rf.get("/openid", HTTP_AUTHORIZATION="Bearer TokenMismatch")
+    with pytest.raises(AuthenticationFailed):
+        OIDCAuthentication().authenticate(request)
+
+    requests_mock.get(settings.OIDC_OP_USER_ENDPOINT, text=json.dumps({"sub": "alice"}))
+    request = rf.get("/openid", HTTP_AUTHORIZATION="Bearer TokenExact")
+    oidc_user, _ = OIDCAuthentication().authenticate(request)
+    assert oidc_user.user == existing_user

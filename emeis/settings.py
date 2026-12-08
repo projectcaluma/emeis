@@ -181,6 +181,10 @@ USE_TZ = True
 # Authentication
 AUTH_USER_MODEL = "emeis_core.User"
 
+EMEIS_CASE_INSENSITIVE_USERNAME = env.bool(
+    "EMEIS_CASE_INSENSITIVE_USERNAME", default=False
+)
+
 OIDC_OP_USER_ENDPOINT = env.str("OIDC_OP_USER_ENDPOINT", default=None)
 OIDC_OP_TOKEN_ENDPOINT = "not supported in emeis, but a value is needed"
 OIDC_VERIFY_SSL = env.bool("OIDC_VERIFY_SSL", default=True)

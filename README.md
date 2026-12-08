@@ -51,6 +51,10 @@ Emeis supports custom properties on all models via the `metainfo` JSON fields co
 
 If you want to support ordering of such custom fields, add the respective keys to the `EMEIS_META_FIELDS` setting.
 
+##### Authentication
+
+* `EMEIS_CASE_INSENSITIVE_USERNAME`: If set to `true`, username lookups during Django authentication (`User.objects.get_by_natural_key()` / `ModelBackend`) and OIDC authentication (`OIDCUser`) are performed case-insensitively while preserving stored username casing. Case-only duplicate usernames are always prevented regardless of this setting. (default: false)
+
 ##### OIDC
 
 For OIDC, a customized [mozilla-django-oidc](https://github.com/mozilla/mozilla-django-oidc) is used.

@@ -7,6 +7,7 @@ from django.utils import translation
 from rest_framework.status import (
     HTTP_200_OK,
     HTTP_201_CREATED,
+    HTTP_400_BAD_REQUEST,
     HTTP_403_FORBIDDEN,
     HTTP_404_NOT_FOUND,
     HTTP_405_METHOD_NOT_ALLOWED,
@@ -354,3 +355,64 @@ def test_serializer_level(db, scope_factory, has_parent, is_in_db, expect_level)
 
     level = ser.data["level"]
     assert level == expect_level
+
+
+def test_user_username_case_insensitive_uniqueness(db, user_factory, admin_client):
+    user_a = user_factory(username="User_a")
+    user_b = user_factory(username="OtherUser")
+
+    list_url = reverse("user-list")
+
+    # POST with a case-only duplicate username returns 400
+    post_response = admin_client.post(
+        list_url,
+        data={
+            "data": {
+                "type": "users",
+                "attributes": {"username": "user_A", "language": "en"},
+            }
+        },
+    )
+    assert post_response.status_code == HTTP_400_BAD_REQUEST
+    assert (
+        post_response.json()["errors"][0]["detail"]
+        == "A user with that username already exists."
+    )
+
+    # PATCH colliding with another user's username differing only by case returns 400
+    patch_other_response = admin_client.patch(
+        reverse("user-detail", args=[user_b.pk]),
+        data={
+            "data": {
+                "id": str(user_b.pk),
+                "type": "users",
+                "attributes": {"username": "user_A"},
+            }
+        },
+    )
+    assert patch_other_response.status_code == HTTP_400_BAD_REQUEST
+    assert (
+        patch_other_response.json()["errors"][0]["detail"]
+        == "A user with that username already exists."
+    )
+
+    # PATCH changing a user's own username casing succeeds with 200
+    patch_self_response = admin_client.patch(
+        reverse("user-detail", args=[user_a.pk]),
+        data={
+            "data": {
+                "id": str(user_a.pk),
+                "type": "users",
+                "attributes": {"username": "user_a"},
+            }
+        },
+    )
+    assert patch_self_response.status_code == HTTP_200_OK
+    assert patch_self_response.json()["data"]["attributes"]["username"] == "user_a"
+    user_a.refresh_from_db()
+    assert user_a.username == "user_a"
+
+    # filter[search] (LIKE) on username continues working
+    search_response = admin_client.get(list_url, {"filter[search]": "USER_A"})
+    assert search_response.status_code == HTTP_200_OK
+    assert [entry["id"] for entry in search_response.json()["data"]] == [str(user_a.pk)]

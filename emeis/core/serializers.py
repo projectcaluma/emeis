@@ -1,5 +1,6 @@
 from django.contrib.auth.models import AnonymousUser
 from generic_permissions.validation import ValidatorMixin
+from rest_framework.validators import UniqueValidator
 from rest_framework_json_api import serializers
 
 from .models import ACL, Permission, Role, Scope, User
@@ -53,6 +54,13 @@ class UserSerializer(BaseSerializer):
     included_serializers = {
         "acls": "emeis.core.serializers.ACLSerializer",
     }
+
+    def get_fields(self):
+        fields = super().get_fields()
+        for validator in fields["username"].validators:
+            if isinstance(validator, UniqueValidator):
+                validator.lookup = "iexact"
+        return fields
 
     class Meta:
         model = User
