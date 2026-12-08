@@ -36,7 +36,12 @@ class OIDCUser:
         return True
 
     def filter_users_by_claims(self, claims):
-        return get_user_model().objects.filter(username=self.username)
+        lookup = (
+            "username__iexact"
+            if self.get_settings("EMEIS_CASE_INSENSITIVE_USERNAME", False)
+            else "username"
+        )
+        return get_user_model().objects.filter(**{lookup: self.username})
 
     def create_user(self, claims):
         """Return object for a newly created user account."""

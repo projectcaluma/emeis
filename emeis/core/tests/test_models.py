@@ -4,6 +4,7 @@ import pytest
 from django.contrib.auth.backends import ModelBackend
 from django.contrib.auth.base_user import BaseUserManager
 from django.core.exceptions import ValidationError
+from django.db import IntegrityError, connection, transaction
 from django.utils import translation
 from hypothesis import given
 from hypothesis.strategies import emails, text
@@ -73,6 +74,96 @@ def test_can_authenticate(db, user):
         request, username=user.username, password="test_password"
     )
     assert auth == user
+
+
+@pytest.mark.parametrize(
+    "case_insensitive,stored_username,lookup_username,should_match",
+    [
+        (False, "alice@example.com", "alice@example.com", True),
+        (False, "alice@example.com", "Alice@Example.com", False),
+        (False, "Alice_Legacy", "alice_legacy", False),
+        (False, "alice@example.com", "nobody", False),
+        (True, "alice@example.com", "alice@example.com", True),
+        (True, "alice@example.com", "Alice@Example.com", True),
+        (True, "alice@example.com", "ALICE@EXAMPLE.COM", True),
+        (True, "Alice_Legacy", "alice_legacy", True),
+        (True, "Alice_Legacy", "ALICE_LEGACY", True),
+        (True, "alice@example.com", "nobody", False),
+    ],
+)
+def test_username_lookup_case_sensitivity(
+    db,
+    user_factory,
+    settings,
+    case_insensitive,
+    stored_username,
+    lookup_username,
+    should_match,
+):
+    settings.EMEIS_CASE_INSENSITIVE_USERNAME = case_insensitive
+    user = user_factory(username=stored_username)
+    user.set_password("test_password")
+    user.save()
+    user.refresh_from_db()
+    assert user.username == stored_username
+
+    backend = ModelBackend()
+    if should_match:
+        found = User.objects.get_by_natural_key(lookup_username)
+        assert found == user
+        assert found.username == stored_username
+        assert (
+            backend.authenticate(
+                None, username=lookup_username, password="test_password"
+            )
+            == user
+        )
+    else:
+        with pytest.raises(User.DoesNotExist):
+            User.objects.get_by_natural_key(lookup_username)
+        assert (
+            backend.authenticate(
+                None, username=lookup_username, password="test_password"
+            )
+            is None
+        )
+
+
+def test_username_lookup_missing_setting(db, user_factory, settings):
+    delattr(settings, "EMEIS_CASE_INSENSITIVE_USERNAME")
+    user = user_factory(username="Alice")
+
+    assert User.objects.get_by_natural_key("Alice") == user
+    with pytest.raises(User.DoesNotExist):
+        User.objects.get_by_natural_key("alice")
+
+
+@pytest.mark.parametrize("case_insensitive", [False, True])
+def test_username_case_insensitive_uniqueness(
+    db, user_factory, settings, case_insensitive
+):
+    settings.EMEIS_CASE_INSENSITIVE_USERNAME = case_insensitive
+    user_factory(username="User_a")
+
+    duplicate = User(username="user_A", email="dup@example.com")
+    with pytest.raises(
+        ValidationError, match="A user with that username already exists."
+    ):
+        duplicate.full_clean()
+
+    with pytest.raises(IntegrityError):
+        with transaction.atomic():
+            User.objects.create(username="user_A")
+
+
+def test_username_iexact_uses_functional_index(db, user_factory):
+    user_factory(username="Alice")
+
+    with connection.cursor() as cursor:
+        cursor.execute("SET LOCAL enable_seqscan = off")
+        plan = User.objects.filter(username__iexact="alice").explain()
+
+    assert "unique_username_case_insensitive" in plan
 
 
 def test_scope_hierarchical_name(db, scope_factory):

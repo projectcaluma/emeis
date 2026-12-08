@@ -2,7 +2,10 @@ import unicodedata
 import uuid
 
 from django.conf import settings
-from django.contrib.auth.models import AbstractBaseUser, UserManager
+from django.contrib.auth.models import (
+    AbstractBaseUser,
+    UserManager as DjangoUserManager,
+)
 from django.contrib.auth.validators import UnicodeUsernameValidator
 from django.contrib.postgres.aggregates import ArrayAgg
 from django.contrib.postgres.fields import ArrayField
@@ -10,6 +13,7 @@ from django.contrib.postgres.indexes import GinIndex
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Exists, OuterRef, Q, Subquery
+from django.db.models.functions import Upper
 from django.db.models.signals import pre_save
 from django.dispatch import receiver
 from django.utils import timezone, translation
@@ -70,6 +74,13 @@ class SlugModel(BaseModel):
         abstract = True
 
 
+class UserManager(DjangoUserManager):
+    def get_by_natural_key(self, username):
+        if getattr(settings, "EMEIS_CASE_INSENSITIVE_USERNAME", False):
+            return self.get(**{f"{self.model.USERNAME_FIELD}__iexact": username})
+        return super().get_by_natural_key(username)
+
+
 class User(UUIDModel, AbstractBaseUser):
     username_validator = UnicodeUsernameValidator()
 
@@ -112,6 +123,13 @@ class User(UUIDModel, AbstractBaseUser):
     class Meta:
         verbose_name = _("user")
         verbose_name_plural = _("users")
+        constraints = [
+            models.UniqueConstraint(
+                Upper("username"),
+                name="unique_username_case_insensitive",
+                violation_error_message=_("A user with that username already exists."),
+            )
+        ]
 
     def clean(self):
         super().clean()
